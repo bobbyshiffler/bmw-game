@@ -1,0 +1,753 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Big Mexican Woman (BMW) - Tortilla Delivery</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body { background: #1a1a2e; display: flex; justify-content: center; align-items: center; height: 100vh; font-family: 'Arial', sans-serif; overflow: hidden; }
+  canvas { border: 3px solid #e94560; border-radius: 8px; }
+  #ui-overlay {
+    position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+    display: flex; justify-content: center; align-items: center;
+    pointer-events: none;
+  }
+  #start-screen, #game-over-screen {
+    background: rgba(0,0,0,0.85); color: white; padding: 40px 60px;
+    border-radius: 16px; text-align: center; pointer-events: auto;
+    border: 3px solid #e94560;
+  }
+  #start-screen h1, #game-over-screen h1 { font-size: 42px; color: #f5c518; margin-bottom: 8px; }
+  #start-screen h2 { font-size: 18px; color: #ccc; margin-bottom: 24px; font-weight: normal; }
+  #game-over-screen h2 { color: #e94560; margin-bottom: 16px; }
+  .btn {
+    background: #e94560; color: white; border: none; padding: 14px 36px;
+    font-size: 20px; border-radius: 8px; cursor: pointer; margin-top: 16px;
+    transition: background 0.2s;
+  }
+  .btn:hover { background: #c73652; }
+  .instructions { color: #aaa; font-size: 14px; margin-top: 16px; line-height: 1.6; }
+  #score-display { color: #f5c518; font-size: 16px; margin-top: 12px; }
+  .hidden { display: none !important; }
+</style>
+</head>
+<body>
+
+<canvas id="game" width="900" height="500"></canvas>
+
+<div id="ui-overlay">
+  <div id="start-screen">
+    <h1>BIG MEXICAN WOMAN</h1>
+    <h2>Tortilla Delivery Express</h2>
+    <p style="font-size: 48px; margin-bottom: 16px;">🚗💨🌮</p>
+    <p style="color: #ccc; margin-bottom: 8px;">Drive your BMW and deliver tortillas!</p>
+    <p style="color: #e94560; font-weight: bold;">Watch out for Senor Avocado! 🥑</p>
+    <button class="btn" onclick="startGame()">VAMONOS!</button>
+    <div class="instructions">
+      <strong>Controls:</strong><br>
+      UP / DOWN arrow or W / S — Change lanes<br>
+      SPACE — Throw tortilla<br>
+      Collect chili peppers for bonus points!
+    </div>
+  </div>
+
+  <div id="game-over-screen" class="hidden">
+    <h1>AY CARAMBA!</h1>
+    <h2>Senor Avocado got you!</h2>
+    <p style="font-size: 48px;">🥑😈</p>
+    <div id="score-display"></div>
+    <button class="btn" onclick="startGame()">TRY AGAIN!</button>
+  </div>
+</div>
+
+<script>
+const canvas = document.getElementById('game');
+const ctx = canvas.getContext('2d');
+const W = canvas.width, H = canvas.height;
+
+// Game state
+let game = null;
+let animId = null;
+let gameRunning = false;
+
+const ROAD_TOP = 100;
+const ROAD_BOTTOM = H - 60;
+const LANES = [170, 250, 330, 410];
+const GROUND_SPEED_BASE = 4;
+
+function initGame() {
+  return {
+    score: 0,
+    distance: 0,
+    speed: GROUND_SPEED_BASE,
+    player: {
+      x: 120,
+      lane: 1,
+      y: LANES[1],
+      targetY: LANES[1],
+      width: 80,
+      height: 45,
+      throwing: false,
+      throwTimer: 0,
+      invincible: 0,
+      tortillasThrown: 0,
+      hits: 0,
+    },
+    tortillas: [],
+    avocados: [],
+    chilies: [],
+    particles: [],
+    buildings: generateBuildings(),
+    cacti: generateCacti(),
+    clouds: generateClouds(),
+    roadLines: [0, 150, 300, 450, 600, 750, 900],
+    spawnTimer: 0,
+    chiliTimer: 0,
+    difficultyTimer: 0,
+    shakeX: 0,
+    shakeY: 0,
+    combo: 0,
+    maxCombo: 0,
+  };
+}
+
+function generateBuildings() {
+  let b = [];
+  for (let i = 0; i < 12; i++) {
+    b.push({
+      x: i * 100 + Math.random() * 40,
+      w: 40 + Math.random() * 50,
+      h: 40 + Math.random() * 50,
+      color: ['#4a3f6b', '#3d3460', '#5c4f8a', '#2e2650'][Math.floor(Math.random() * 4)]
+    });
+  }
+  return b;
+}
+
+function generateCacti() {
+  let c = [];
+  for (let i = 0; i < 8; i++) {
+    c.push({ x: i * 140 + Math.random() * 60, size: 15 + Math.random() * 15 });
+  }
+  return c;
+}
+
+function generateClouds() {
+  let c = [];
+  for (let i = 0; i < 6; i++) {
+    c.push({ x: i * 180 + Math.random() * 80, y: 15 + Math.random() * 40, w: 60 + Math.random() * 40 });
+  }
+  return c;
+}
+
+function spawnAvocado() {
+  const lane = Math.floor(Math.random() * LANES.length);
+  const type = Math.random() < 0.3 ? 'big' : 'normal';
+  game.avocados.push({
+    x: W + 40,
+    y: LANES[lane],
+    lane: lane,
+    speed: game.speed + 1 + Math.random() * 2,
+    size: type === 'big' ? 40 : 28,
+    type: type,
+    wobble: 0,
+    alive: true,
+    hp: type === 'big' ? 2 : 1,
+  });
+}
+
+function spawnChili() {
+  const lane = Math.floor(Math.random() * LANES.length);
+  game.chilies.push({
+    x: W + 20,
+    y: LANES[lane],
+    lane: lane,
+    speed: game.speed,
+    collected: false,
+    glow: 0,
+  });
+}
+
+function throwTortilla() {
+  const p = game.player;
+  if (p.throwing) return;
+  p.throwing = true;
+  p.throwTimer = 10;
+  p.tortillasThrown++;
+  game.tortillas.push({
+    x: p.x + p.width,
+    y: p.y,
+    speed: 10,
+    spin: 0,
+    alive: true,
+  });
+}
+
+function addParticles(x, y, color, count) {
+  for (let i = 0; i < count; i++) {
+    game.particles.push({
+      x, y,
+      vx: (Math.random() - 0.5) * 8,
+      vy: (Math.random() - 0.5) * 8,
+      life: 30 + Math.random() * 20,
+      maxLife: 50,
+      color: color,
+      size: 3 + Math.random() * 4,
+    });
+  }
+}
+
+// Input
+const keys = {};
+document.addEventListener('keydown', e => {
+  keys[e.code] = true;
+  if (['ArrowUp', 'ArrowDown', 'Space'].includes(e.code)) e.preventDefault();
+});
+document.addEventListener('keyup', e => { keys[e.code] = false; });
+
+function handleInput() {
+  const p = game.player;
+  if (keys['ArrowUp'] || keys['KeyW']) {
+    if (p.lane > 0) { p.lane--; keys['ArrowUp'] = false; keys['KeyW'] = false; }
+  }
+  if (keys['ArrowDown'] || keys['KeyS']) {
+    if (p.lane < LANES.length - 1) { p.lane++; keys['ArrowDown'] = false; keys['KeyS'] = false; }
+  }
+  if (keys['Space']) {
+    throwTortilla();
+    keys['Space'] = false;
+  }
+  p.targetY = LANES[p.lane];
+}
+
+function update() {
+  const g = game;
+  const p = g.player;
+
+  g.distance += g.speed;
+  g.score += Math.floor(g.speed);
+  g.difficultyTimer++;
+  if (g.difficultyTimer % 600 === 0) g.speed = Math.min(g.speed + 0.3, 10);
+
+  // Player movement
+  p.y += (p.targetY - p.y) * 0.2;
+  if (p.throwTimer > 0) p.throwTimer--;
+  else p.throwing = false;
+  if (p.invincible > 0) p.invincible--;
+
+  // Road lines
+  for (let i = 0; i < g.roadLines.length; i++) {
+    g.roadLines[i] -= g.speed;
+    if (g.roadLines[i] < -60) g.roadLines[i] += W + 100;
+  }
+
+  // Buildings
+  for (let b of g.buildings) {
+    b.x -= g.speed * 0.3;
+    if (b.x + b.w < -10) b.x = W + Math.random() * 100;
+  }
+
+  // Cacti
+  for (let c of g.cacti) {
+    c.x -= g.speed * 0.5;
+    if (c.x < -30) c.x = W + Math.random() * 100;
+  }
+
+  // Clouds
+  for (let c of g.clouds) {
+    c.x -= g.speed * 0.15;
+    if (c.x + c.w < -10) { c.x = W + Math.random() * 100; c.y = 15 + Math.random() * 40; }
+  }
+
+  // Spawn avocados
+  g.spawnTimer++;
+  const spawnRate = Math.max(40, 100 - g.difficultyTimer / 50);
+  if (g.spawnTimer >= spawnRate) {
+    spawnAvocado();
+    g.spawnTimer = 0;
+    if (Math.random() < 0.3) setTimeout(() => { if (gameRunning) spawnAvocado(); }, 300);
+  }
+
+  // Spawn chilies
+  g.chiliTimer++;
+  if (g.chiliTimer >= 180) {
+    spawnChili();
+    g.chiliTimer = 0;
+  }
+
+  // Update tortillas
+  for (let t of g.tortillas) {
+    t.x += t.speed;
+    t.spin += 0.3;
+    if (t.x > W + 20) t.alive = false;
+  }
+
+  // Update avocados
+  for (let a of g.avocados) {
+    a.x -= a.speed;
+    a.wobble += 0.1;
+    if (a.x < -50) a.alive = false;
+
+    // Collision with player
+    if (a.alive && p.invincible <= 0) {
+      const dx = (p.x + p.width / 2) - a.x;
+      const dy = (p.y) - a.y;
+      if (Math.abs(dx) < (p.width / 2 + a.size / 2) && Math.abs(dy) < 30) {
+        gameOver();
+        return;
+      }
+    }
+
+    // Collision with tortillas
+    for (let t of g.tortillas) {
+      if (!t.alive || !a.alive) continue;
+      const dx = t.x - a.x;
+      const dy = t.y - a.y;
+      if (Math.abs(dx) < a.size && Math.abs(dy) < a.size) {
+        a.hp--;
+        t.alive = false;
+        addParticles(a.x, a.y, '#7cb342', 8);
+        if (a.hp <= 0) {
+          a.alive = false;
+          g.combo++;
+          if (g.combo > g.maxCombo) g.maxCombo = g.combo;
+          const bonus = a.type === 'big' ? 500 : 200;
+          g.score += bonus * Math.min(g.combo, 5);
+          p.hits++;
+          addParticles(a.x, a.y, '#4caf50', 15);
+          addParticles(a.x, a.y, '#f5c518', 8);
+        }
+      }
+    }
+  }
+
+  // Update chilies
+  for (let c of g.chilies) {
+    c.x -= c.speed;
+    c.glow += 0.1;
+    if (c.x < -20) c.collected = true;
+
+    if (!c.collected) {
+      const dx = (p.x + p.width / 2) - c.x;
+      const dy = p.y - c.y;
+      if (Math.abs(dx) < 40 && Math.abs(dy) < 25) {
+        c.collected = true;
+        g.score += 300;
+        p.invincible = 90;
+        addParticles(c.x, c.y, '#ff5722', 12);
+        addParticles(c.x, c.y, '#f5c518', 6);
+      }
+    }
+  }
+
+  // Update particles
+  for (let p of g.particles) {
+    p.x += p.vx;
+    p.y += p.vy;
+    p.vx *= 0.95;
+    p.vy *= 0.95;
+    p.life--;
+  }
+
+  // If no avocados hit in a while, reset combo
+  if (g.avocados.every(a => a.alive || a.x < -50)) {
+    // combo persists until miss
+  }
+
+  // Clean up
+  g.tortillas = g.tortillas.filter(t => t.alive);
+  g.avocados = g.avocados.filter(a => a.alive || a.x > -50);
+  g.chilies = g.chilies.filter(c => !c.collected);
+  g.particles = g.particles.filter(p => p.life > 0);
+
+  // Shake decay
+  g.shakeX *= 0.8;
+  g.shakeY *= 0.8;
+}
+
+function drawBMW(x, y, w, h, invincible) {
+  ctx.save();
+  ctx.translate(x, y);
+
+  // Glow if invincible
+  if (invincible > 0 && Math.floor(invincible / 4) % 2 === 0) {
+    ctx.shadowColor = '#ff5722';
+    ctx.shadowBlur = 20;
+  }
+
+  // Car body
+  ctx.fillStyle = '#1565c0';
+  ctx.beginPath();
+  ctx.roundRect(-w/2, -h/2, w, h, 8);
+  ctx.fill();
+
+  // Car roof
+  ctx.fillStyle = '#1976d2';
+  ctx.beginPath();
+  ctx.roundRect(-w/2 + 15, -h/2 - 12, w * 0.5, 14, [6, 6, 0, 0]);
+  ctx.fill();
+
+  // Windshield
+  ctx.fillStyle = '#90caf9';
+  ctx.beginPath();
+  ctx.roundRect(-w/2 + 38, -h/2 - 10, 14, 10, [4, 4, 0, 0]);
+  ctx.fill();
+
+  // BMW logo on side
+  ctx.fillStyle = '#f5c518';
+  ctx.font = 'bold 10px Arial';
+  ctx.fillText('BMW', -w/2 + 8, -h/2 + 18);
+
+  // Headlights
+  ctx.fillStyle = '#ffeb3b';
+  ctx.fillRect(w/2 - 5, -8, 6, 6);
+  ctx.fillRect(w/2 - 5, 3, 6, 6);
+
+  // Taillights
+  ctx.fillStyle = '#f44336';
+  ctx.fillRect(-w/2 - 2, -8, 5, 5);
+  ctx.fillRect(-w/2 - 2, 4, 5, 5);
+
+  // Wheels
+  ctx.fillStyle = '#333';
+  ctx.beginPath(); ctx.arc(-w/2 + 15, h/2, 8, 0, Math.PI * 2); ctx.fill();
+  ctx.beginPath(); ctx.arc(w/2 - 15, h/2, 8, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = '#777';
+  ctx.beginPath(); ctx.arc(-w/2 + 15, h/2, 4, 0, Math.PI * 2); ctx.fill();
+  ctx.beginPath(); ctx.arc(w/2 - 15, h/2, 4, 0, Math.PI * 2); ctx.fill();
+
+  // Exhaust puff
+  const puffX = -w/2 - 10;
+  ctx.globalAlpha = 0.4;
+  ctx.fillStyle = '#aaa';
+  ctx.beginPath(); ctx.arc(puffX - Math.random() * 5, h/2 - 4, 5 + Math.random() * 3, 0, Math.PI * 2); ctx.fill();
+  ctx.beginPath(); ctx.arc(puffX - 12 - Math.random() * 5, h/2 - 2, 4 + Math.random() * 3, 0, Math.PI * 2); ctx.fill();
+  ctx.globalAlpha = 1;
+
+  ctx.restore();
+
+  // Draw the Big Mexican Woman on top
+  ctx.save();
+  ctx.translate(x + 5, y - h/2 - 18);
+
+  // Hair
+  ctx.fillStyle = '#1a1a1a';
+  ctx.beginPath(); ctx.arc(0, 0, 12, 0, Math.PI * 2); ctx.fill();
+
+  // Face
+  ctx.fillStyle = '#d4a76a';
+  ctx.beginPath(); ctx.arc(0, 2, 9, 0, Math.PI * 2); ctx.fill();
+
+  // Eyes
+  ctx.fillStyle = '#333';
+  ctx.beginPath(); ctx.arc(-3, 0, 1.5, 0, Math.PI * 2); ctx.fill();
+  ctx.beginPath(); ctx.arc(3, 0, 1.5, 0, Math.PI * 2); ctx.fill();
+
+  // Smile
+  ctx.strokeStyle = '#333';
+  ctx.lineWidth = 1;
+  ctx.beginPath(); ctx.arc(0, 2, 5, 0.1 * Math.PI, 0.9 * Math.PI); ctx.stroke();
+
+  // Flower in hair
+  ctx.fillStyle = '#e94560';
+  for (let i = 0; i < 5; i++) {
+    const angle = (i / 5) * Math.PI * 2;
+    ctx.beginPath();
+    ctx.arc(-7 + Math.cos(angle) * 3, -6 + Math.sin(angle) * 3, 2.5, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.fillStyle = '#f5c518';
+  ctx.beginPath(); ctx.arc(-7, -6, 2, 0, Math.PI * 2); ctx.fill();
+
+  ctx.restore();
+}
+
+function drawAvocado(a) {
+  ctx.save();
+  ctx.translate(a.x, a.y);
+  const wobbleY = Math.sin(a.wobble) * 4;
+  ctx.translate(0, wobbleY);
+
+  const s = a.size;
+
+  // Body
+  ctx.fillStyle = '#558b2f';
+  ctx.beginPath();
+  ctx.ellipse(0, 0, s * 0.6, s * 0.8, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Inner
+  ctx.fillStyle = '#8bc34a';
+  ctx.beginPath();
+  ctx.ellipse(0, 2, s * 0.4, s * 0.55, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Pit
+  ctx.fillStyle = '#795548';
+  ctx.beginPath();
+  ctx.arc(0, 3, s * 0.22, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Evil face
+  ctx.fillStyle = '#1a1a1a';
+  // Eyes
+  ctx.beginPath(); ctx.arc(-5, -4, 2.5, 0, Math.PI * 2); ctx.fill();
+  ctx.beginPath(); ctx.arc(5, -4, 2.5, 0, Math.PI * 2); ctx.fill();
+  // Evil eyebrows
+  ctx.strokeStyle = '#1a1a1a';
+  ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.moveTo(-8, -9); ctx.lineTo(-3, -7); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(8, -9); ctx.lineTo(3, -7); ctx.stroke();
+  // Evil grin
+  ctx.beginPath(); ctx.arc(0, 1, 5, 0.2 * Math.PI, 0.8 * Math.PI); ctx.stroke();
+
+  // Sombrero
+  ctx.fillStyle = '#f5c518';
+  ctx.beginPath();
+  ctx.ellipse(0, -s * 0.65, s * 0.8, 6, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = '#e6ac00';
+  ctx.beginPath();
+  ctx.ellipse(0, -s * 0.65 - 5, s * 0.4, 8, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = '#cc9900';
+  ctx.beginPath();
+  ctx.roundRect(-s * 0.35, -s * 0.65 - 14, s * 0.7, 10, 4);
+  ctx.fill();
+
+  // Mustache
+  ctx.fillStyle = '#1a1a1a';
+  ctx.beginPath();
+  ctx.moveTo(-7, 0);
+  ctx.quadraticCurveTo(-4, 5, 0, 1);
+  ctx.quadraticCurveTo(4, 5, 7, 0);
+  ctx.fill();
+
+  // Label
+  if (a.type === 'big') {
+    ctx.fillStyle = '#f44336';
+    ctx.font = 'bold 9px Arial';
+    ctx.textAlign = 'center';
+    ctx.fillText('JEFE', 0, s * 0.8 + 10);
+  }
+
+  ctx.restore();
+}
+
+function drawTortilla(t) {
+  ctx.save();
+  ctx.translate(t.x, t.y);
+  ctx.rotate(t.spin);
+  ctx.fillStyle = '#f5deb3';
+  ctx.beginPath();
+  ctx.ellipse(0, 0, 14, 10, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = '#d4a76a';
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.ellipse(0, 0, 14, 10, 0, 0, Math.PI * 2);
+  ctx.stroke();
+  // Spots
+  ctx.fillStyle = '#c8a06a';
+  ctx.beginPath(); ctx.arc(-3, -2, 2, 0, Math.PI * 2); ctx.fill();
+  ctx.beginPath(); ctx.arc(4, 1, 1.5, 0, Math.PI * 2); ctx.fill();
+  ctx.beginPath(); ctx.arc(-1, 3, 1.5, 0, Math.PI * 2); ctx.fill();
+  ctx.restore();
+}
+
+function drawChili(c) {
+  ctx.save();
+  ctx.translate(c.x, c.y);
+  const glow = Math.sin(c.glow) * 0.3 + 0.7;
+  ctx.globalAlpha = glow;
+
+  // Stem
+  ctx.fillStyle = '#4caf50';
+  ctx.fillRect(-2, -14, 4, 6);
+
+  // Body
+  ctx.fillStyle = '#f44336';
+  ctx.beginPath();
+  ctx.moveTo(0, -9);
+  ctx.quadraticCurveTo(10, 0, 4, 12);
+  ctx.quadraticCurveTo(0, 16, -2, 12);
+  ctx.quadraticCurveTo(-8, 4, 0, -9);
+  ctx.fill();
+
+  // Shine
+  ctx.fillStyle = 'rgba(255,255,255,0.3)';
+  ctx.beginPath();
+  ctx.ellipse(-2, -2, 2, 5, -0.3, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.globalAlpha = 1;
+  ctx.restore();
+}
+
+function draw() {
+  const g = game;
+  ctx.save();
+  ctx.translate(g.shakeX, g.shakeY);
+
+  // Sky gradient
+  const skyGrad = ctx.createLinearGradient(0, 0, 0, ROAD_TOP);
+  skyGrad.addColorStop(0, '#ff7043');
+  skyGrad.addColorStop(0.5, '#ffab91');
+  skyGrad.addColorStop(1, '#ffe0b2');
+  ctx.fillStyle = skyGrad;
+  ctx.fillRect(0, 0, W, ROAD_TOP);
+
+  // Sun
+  ctx.fillStyle = '#f5c518';
+  ctx.beginPath(); ctx.arc(W - 80, 50, 30, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = 'rgba(245,197,24,0.2)';
+  ctx.beginPath(); ctx.arc(W - 80, 50, 50, 0, Math.PI * 2); ctx.fill();
+
+  // Clouds
+  for (let c of g.clouds) {
+    ctx.fillStyle = 'rgba(255,255,255,0.5)';
+    ctx.beginPath(); ctx.ellipse(c.x, c.y, c.w / 2, 12, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.ellipse(c.x - 15, c.y + 5, c.w / 3, 10, 0, 0, Math.PI * 2); ctx.fill();
+  }
+
+  // Buildings (background)
+  for (let b of g.buildings) {
+    ctx.fillStyle = b.color;
+    ctx.fillRect(b.x, ROAD_TOP - b.h, b.w, b.h);
+    // Windows
+    ctx.fillStyle = 'rgba(255,235,59,0.3)';
+    for (let wy = ROAD_TOP - b.h + 8; wy < ROAD_TOP - 5; wy += 14) {
+      for (let wx = b.x + 6; wx < b.x + b.w - 6; wx += 12) {
+        ctx.fillRect(wx, wy, 5, 6);
+      }
+    }
+  }
+
+  // Cacti
+  for (let c of g.cacti) {
+    ctx.fillStyle = '#2e7d32';
+    ctx.fillRect(c.x - 3, ROAD_TOP - c.size, 6, c.size);
+    ctx.fillRect(c.x - 12, ROAD_TOP - c.size + 8, 10, 5);
+    ctx.fillRect(c.x + 5, ROAD_TOP - c.size + 14, 10, 5);
+    ctx.fillRect(c.x - 12, ROAD_TOP - c.size + 3, 5, 10);
+    ctx.fillRect(c.x + 10, ROAD_TOP - c.size + 10, 5, 10);
+  }
+
+  // Road
+  ctx.fillStyle = '#424242';
+  ctx.fillRect(0, ROAD_TOP, W, ROAD_BOTTOM - ROAD_TOP);
+
+  // Road edge lines
+  ctx.fillStyle = '#f5c518';
+  ctx.fillRect(0, ROAD_TOP, W, 4);
+  ctx.fillRect(0, ROAD_BOTTOM - 4, W, 4);
+
+  // Road dashes
+  ctx.fillStyle = 'rgba(255,255,255,0.4)';
+  for (let lane = 1; lane < LANES.length; lane++) {
+    const ly = (LANES[lane] + LANES[lane - 1]) / 2 - 10;
+    for (let lx of g.roadLines) {
+      ctx.fillRect(lx, ly, 40, 3);
+    }
+  }
+
+  // Sidewalk / bottom
+  ctx.fillStyle = '#5d4037';
+  ctx.fillRect(0, ROAD_BOTTOM, W, H - ROAD_BOTTOM);
+
+  // Chilies
+  for (let c of g.chilies) drawChili(c);
+
+  // Tortillas
+  for (let t of g.tortillas) drawTortilla(t);
+
+  // Avocados
+  for (let a of g.avocados) if (a.alive) drawAvocado(a);
+
+  // Player
+  const p = g.player;
+  drawBMW(p.x + p.width / 2, p.y, p.width, p.height, p.invincible);
+
+  // Particles
+  for (let pt of g.particles) {
+    ctx.globalAlpha = pt.life / pt.maxLife;
+    ctx.fillStyle = pt.color;
+    ctx.beginPath();
+    ctx.arc(pt.x, pt.y, pt.size * (pt.life / pt.maxLife), 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+
+  // HUD
+  ctx.fillStyle = 'rgba(0,0,0,0.6)';
+  ctx.fillRect(0, 0, W, 30);
+
+  ctx.fillStyle = '#f5c518';
+  ctx.font = 'bold 16px Arial';
+  ctx.fillText(`SCORE: ${g.score.toLocaleString()}`, 16, 21);
+
+  ctx.fillStyle = '#fff';
+  ctx.font = '14px Arial';
+  ctx.fillText(`DISTANCE: ${Math.floor(g.distance / 100)}m`, 220, 21);
+
+  if (g.combo > 1) {
+    ctx.fillStyle = '#ff5722';
+    ctx.font = 'bold 14px Arial';
+    ctx.fillText(`COMBO x${g.combo}!`, 420, 21);
+  }
+
+  ctx.fillStyle = '#8bc34a';
+  ctx.font = '14px Arial';
+  ctx.fillText(`SPEED: ${g.speed.toFixed(1)}`, 560, 21);
+
+  if (p.invincible > 0) {
+    ctx.fillStyle = '#ff5722';
+    ctx.font = 'bold 14px Arial';
+    ctx.fillText('CHILI POWER!', 700, 21);
+  }
+
+  // Tortilla ammo indicator
+  ctx.fillStyle = '#f5deb3';
+  ctx.font = '14px Arial';
+  ctx.fillText('SPACE = throw tortilla 🌮', W - 220, H - 10);
+
+  ctx.restore();
+}
+
+function gameLoop() {
+  if (!gameRunning) return;
+  handleInput();
+  update();
+  draw();
+  animId = requestAnimationFrame(gameLoop);
+}
+
+function startGame() {
+  document.getElementById('start-screen').classList.add('hidden');
+  document.getElementById('game-over-screen').classList.add('hidden');
+  game = initGame();
+  gameRunning = true;
+  if (animId) cancelAnimationFrame(animId);
+  gameLoop();
+}
+
+function gameOver() {
+  gameRunning = false;
+  game.shakeX = (Math.random() - 0.5) * 20;
+  game.shakeY = (Math.random() - 0.5) * 20;
+
+  const screen = document.getElementById('game-over-screen');
+  document.getElementById('score-display').innerHTML =
+    `<p style="font-size: 24px; color: #f5c518; margin: 8px 0;">Score: ${game.score.toLocaleString()}</p>
+     <p style="color: #aaa;">Distance: ${Math.floor(game.distance / 100)}m | Avocados Smashed: ${game.player.hits} | Max Combo: ${game.maxCombo}x</p>`;
+  screen.classList.remove('hidden');
+}
+
+// Initial draw
+ctx.fillStyle = '#1a1a2e';
+ctx.fillRect(0, 0, W, H);
+</script>
+
+</body>
+</html>
